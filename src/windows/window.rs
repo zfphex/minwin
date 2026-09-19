@@ -621,6 +621,10 @@ impl PlatformWindow for Window {
         self.focused
     }
 
+    fn window_handle(&self) -> isize {
+        self.hwnd
+    }
+
     fn fullscreen_mode(&mut self, mode: Fullscreen) {
         if mode == Fullscreen::None {
             return self.window_style(WindowStyle::Standard);

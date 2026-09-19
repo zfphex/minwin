@@ -65,6 +65,7 @@ pub trait PlatformWindow {
     fn set_clipboard_text(&self, text: &str);
     fn set_title(&self, title: &str);
     fn focused(&self) -> bool;
+    fn window_handle(&self) -> isize;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

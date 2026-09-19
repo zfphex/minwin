@@ -515,6 +515,10 @@ impl PlatformWindow for Window {
         }
     }
 
+    fn window_handle(&self) -> isize {
+        self.ns_view as isize
+    }
+
     fn window_style(&mut self, style: WindowStyle) {
         let mask = match style {
             WindowStyle::Standard => {
