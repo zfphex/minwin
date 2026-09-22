@@ -515,7 +515,7 @@ impl PlatformWindow for Window {
         }
     }
 
-    fn window_handle(&self) -> isize {
+    fn handle(&self) -> isize {
         self.ns_view as isize
     }
 

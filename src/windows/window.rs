@@ -621,7 +621,7 @@ impl PlatformWindow for Window {
         self.focused
     }
 
-    fn window_handle(&self) -> isize {
+    fn handle(&self) -> isize {
         self.hwnd
     }
 
