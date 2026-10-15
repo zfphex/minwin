@@ -62,8 +62,9 @@ pub fn create_window(
     width: i32,
     height: i32,
     use_gpu: bool,
-    style: WindowStyle,
+    options: impl Into<WindowOptions>,
 ) -> std::pin::Pin<Box<Window>> {
+    let WindowOptions { style, activate, visible } = options.into();
     let position = match position {
         Some((x, y)) => WindowPosition::TopLeft {
             x: x as f64,
@@ -247,15 +248,19 @@ pub fn create_window(
 
         msg_send_id_id_void(ns_window, sel!("setDelegate:"), ns_delegate);
 
-        msg_send_id_id_void(ns_window, sel!("makeKeyAndOrderFront:"), nil);
-
-        // Required for windows launched from a terminal/Cargo to become key and
-        // actually appear in front of other apps on macOS.
+        msg_send_id_bool_void(ns_window, sel!("setAcceptsMouseMovedEvents:"), if visible { YES } else { NO });
         let ns_app = msg_send_id(class!("NSApplication"), sel!("sharedApplication"));
-        let activate_sel = sel!("activateIgnoringOtherApps:");
-        let activate: unsafe extern "C" fn(id, SEL, BOOL) =
-            std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
-        activate(ns_app, activate_sel, YES);
+        if visible {
+            if !activate {
+                msg_send_id_id_void(ns_window, sel!("orderBack:"), nil);
+            } else {
+                msg_send_id_id_void(ns_window, sel!("makeKeyAndOrderFront:"), nil);
+                let activate_sel = sel!("activateIgnoringOtherApps:");
+                let activate: unsafe extern "C" fn(id, SEL, BOOL) =
+                    std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
+                activate(ns_app, activate_sel, YES);
+            }
+        }
 
         msg_send_id_id_void(ns_window, sel!("makeFirstResponder:"), ns_view);
 
@@ -511,7 +516,8 @@ impl PlatformWindow for Window {
         unsafe {
             let func: unsafe extern "C" fn(id, SEL) -> BOOL =
                 std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
-            func(self.ns_window, sel!("isKeyWindow")) != 0
+            func(self.ns_app, sel!("isActive")) != NO
+                && func(self.ns_window, sel!("isKeyWindow")) != NO
         }
     }
 
@@ -832,7 +838,12 @@ impl PlatformWindow for Window {
 
     fn show(&mut self) {
         unsafe {
+            let app = msg_send_id(class!("NSRunningApplication"), sel!("currentApplication"));
+            let activate: unsafe extern "C" fn(id, SEL, usize) -> BOOL =
+                std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
+            activate(app, sel!("activateWithOptions:"), 2);
             msg_send_id_id_void(self.ns_window, sel!("makeKeyAndOrderFront:"), nil);
+            msg_send_id_id_void(self.ns_window, sel!("makeFirstResponder:"), self.ns_view);
             refresh_metrics(self as *mut Window);
         }
     }
@@ -1373,6 +1384,13 @@ pub fn register_view_class() -> Class {
 
         class_addMethod(
             cls,
+            sel!("acceptsFirstMouse:"),
+            std::mem::transmute(view_accepts_first_mouse as *const std::ffi::c_void),
+            c"c@:@".as_ptr() as *const _,
+        );
+
+        class_addMethod(
+            cls,
             sel!("keyDown:"),
             std::mem::transmute(view_key_down as *const std::ffi::c_void),
             c"v@:@".as_ptr() as *const _,
@@ -1403,6 +1421,10 @@ pub fn register_view_class() -> Class {
 }
 
 extern "C" fn view_accepts_first_responder(_this: id, _cmd: SEL) -> BOOL {
+    YES
+}
+
+extern "C" fn view_accepts_first_mouse(_this: id, _cmd: SEL, _event: id) -> BOOL {
     YES
 }
 

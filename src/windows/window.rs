@@ -7,8 +7,9 @@ pub fn create_window(
     width: i32,
     height: i32,
     use_gpu: bool,
-    style: WindowStyle,
+    options: impl Into<WindowOptions>,
 ) -> std::pin::Pin<Box<Window>> {
+    let WindowOptions { style, activate, visible } = options.into();
     unsafe {
         if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
             panic!("Only Windows 10 (1607) or later is supported.")
@@ -48,7 +49,8 @@ pub fn create_window(
 
         RegisterClassA(&wnd_class);
 
-        let (win_style, win_exstyle) = get_style_flags(style);
+        let (mut win_style, win_exstyle) = get_style_flags(style);
+        if !activate || !visible { win_style &= !WS_VISIBLE; }
         let (x, y) = position.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT));
 
         let hwnd = CreateWindowExA(
@@ -85,7 +87,7 @@ pub fn create_window(
                 area.y,
                 (area.width as f32 * scale) as i32,
                 (area.height as f32 * scale) as i32,
-                SWP_FRAMECHANGED,
+                SWP_FRAMECHANGED | if activate && visible { 0 } else { SWP_NOACTIVATE },
             );
             //Update the area since SetWindowPos will change it.
             area = get_client_rect(hwnd);
@@ -111,7 +113,7 @@ pub fn create_window(
             open: true,
             input: InputState::new(),
             hglrc: null_mut(),
-            focused: true,
+            focused: activate && visible,
             render_callback: std::ptr::null_mut(),
             render_executor: None,
             native_repaint_requested: false,
@@ -126,6 +128,7 @@ pub fn create_window(
         let addr = &*window as *const Window;
         let result = SetWindowLongPtrW(window.hwnd, GWLP_USERDATA, addr as isize);
         assert!(result <= 0);
+        if visible && !activate { ShowWindow(window.hwnd, SW_SHOWNOACTIVATE); }
 
         window
     }

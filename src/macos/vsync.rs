@@ -25,9 +25,13 @@ unsafe impl Sync for CallbackContext {}
 impl Drop for CallbackContext {
     fn drop(&mut self) {
         unsafe {
-            CFRunLoopSourceInvalidate(self.source);
-            CFRelease(self.source);
-            dispatch_release(self.semaphore);
+            if !self.source.is_null() {
+                CFRunLoopSourceInvalidate(self.source);
+                CFRelease(self.source);
+            }
+            if !self.semaphore.is_null() {
+                dispatch_release(self.semaphore);
+            }
         }
     }
 }
@@ -39,8 +43,10 @@ fn notify_vsync_waiter(context: &CallbackContext) {
     // mach sources (accessibility requests from window managers) keep being serviced between
     // frames. Signalling the source is what lets that wait return immediately on a display tick.
     let wake = || unsafe {
-        CFRunLoopSourceSignal(context.source);
-        CFRunLoopWakeUp(context.run_loop);
+        if !context.source.is_null() {
+            CFRunLoopSourceSignal(context.source);
+            CFRunLoopWakeUp(context.run_loop);
+        }
     };
 
     match context.mode {
@@ -93,7 +99,17 @@ impl VsyncTracker {
             let mut display_link = std::ptr::null_mut();
             let res = CVDisplayLinkCreateWithActiveCGDisplays(&mut display_link);
             if res != 0 || display_link.is_null() {
-                panic!("Failed to create CVDisplayLink (result: {})", res);
+                let semaphore = dispatch_semaphore_create(0);
+                return Self {
+                    display_link: std::ptr::null_mut(),
+                    callback_context: Box::new(CallbackContext {
+                        semaphore,
+                        waiting: AtomicBool::new(false),
+                        mode,
+                        run_loop: CFRunLoopGetMain(),
+                        source: std::ptr::null_mut(),
+                    }),
+                };
             }
 
             let semaphore = dispatch_semaphore_create(0);
@@ -159,6 +175,10 @@ impl VsyncTracker {
     }
 
     pub fn wait_for_vsync(&self) {
+        if self.display_link.is_null() {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            return;
+        }
         unsafe {
             if self.callback_context.mode == VsyncMode::ArmGated {
                 // Arm, then wait. A counting semaphore retains a signal that
@@ -179,9 +199,11 @@ impl VsyncTracker {
 impl Drop for VsyncTracker {
     fn drop(&mut self) {
         unsafe {
-            // Stop the link before CallbackContext (and its semaphore) is freed.
-            CVDisplayLinkStop(self.display_link);
-            CVDisplayLinkRelease(self.display_link);
+            if !self.display_link.is_null() {
+                // Stop the link before CallbackContext (and its semaphore) is freed.
+                CVDisplayLinkStop(self.display_link);
+                CVDisplayLinkRelease(self.display_link);
+            }
         }
     }
 }

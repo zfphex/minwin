@@ -75,6 +75,19 @@ pub enum WindowStyle {
     Transparent,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct WindowOptions {
+    pub style: WindowStyle,
+    pub activate: bool,
+    pub visible: bool,
+}
+
+impl From<WindowStyle> for WindowOptions {
+    fn from(style: WindowStyle) -> Self {
+        Self { style, activate: true, visible: true }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fullscreen {
     None,
@@ -356,6 +369,7 @@ pub(crate) struct InputState {
     keys_pressed_this_frame: [bool; 256],
     current_mouse: [bool; MOUSE_BUTTON_COUNT],
     previous_mouse: [bool; MOUSE_BUTTON_COUNT],
+    mouse_pressed_this_frame: [bool; MOUSE_BUTTON_COUNT],
     mouse_press_positions: [Option<(f64, f64)>; MOUSE_BUTTON_COUNT],
     mouse_release_positions: [Option<(f64, f64)>; MOUSE_BUTTON_COUNT],
     mouse_press_was_double_click: [bool; MOUSE_BUTTON_COUNT],
@@ -378,6 +392,7 @@ impl InputState {
             keys_pressed_this_frame: [false; 256],
             current_mouse: [false; MOUSE_BUTTON_COUNT],
             previous_mouse: [false; MOUSE_BUTTON_COUNT],
+            mouse_pressed_this_frame: [false; MOUSE_BUTTON_COUNT],
             mouse_press_positions: [None; MOUSE_BUTTON_COUNT],
             mouse_release_positions: [None; MOUSE_BUTTON_COUNT],
             mouse_press_was_double_click: [false; MOUSE_BUTTON_COUNT],
@@ -397,6 +412,7 @@ impl InputState {
         self.previous_keys.copy_from_slice(&self.current_keys);
         self.keys_pressed_this_frame = [false; 256];
         self.previous_mouse.copy_from_slice(&self.current_mouse);
+        self.mouse_pressed_this_frame = [false; MOUSE_BUTTON_COUNT];
         self.mouse_release_positions = [None; MOUSE_BUTTON_COUNT];
         self.mouse_double_clicked_this_frame = [false; MOUSE_BUTTON_COUNT];
         self.pressed_keys.clear();
@@ -441,7 +457,7 @@ impl InputState {
 
     pub fn mouse_pressed(&self, button: Mouse) -> bool {
         self.mouse_index(button)
-            .map(|index| self.current_mouse[index] && !self.previous_mouse[index])
+            .map(|index| self.mouse_pressed_this_frame[index])
             .unwrap_or(false)
     }
 
@@ -524,6 +540,7 @@ impl InputState {
         };
 
         if !self.current_mouse[index] {
+            self.mouse_pressed_this_frame[index] = true;
             self.mouse_press_positions[index] = self.mouse_pos;
             self.mouse_press_was_double_click[index] = false;
         }
@@ -536,6 +553,7 @@ impl InputState {
         };
 
         if !self.current_mouse[index] {
+            self.mouse_pressed_this_frame[index] = true;
             self.mouse_press_positions[index] = self.mouse_pos;
         }
         self.current_mouse[index] = true;
@@ -558,6 +576,7 @@ impl InputState {
     #[cfg(target_os = "macos")]
     pub(crate) fn cancel_mouse(&mut self) {
         self.current_mouse = [false; MOUSE_BUTTON_COUNT];
+        self.mouse_pressed_this_frame = [false; MOUSE_BUTTON_COUNT];
         self.mouse_press_positions = [None; MOUSE_BUTTON_COUNT];
         self.mouse_press_was_double_click = [false; MOUSE_BUTTON_COUNT];
     }
