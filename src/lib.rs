@@ -58,6 +58,8 @@ pub trait PlatformWindow {
     fn wait_for_vsync(&self);
     /// Block the calling thread until the OS queues a new window event.
     fn wait_for_event(&self);
+    /// Block the calling thread until the OS queues a new window event or `timeout_ms` elapses.
+    fn wait_for_event_timeout(&self, timeout_ms: u32);
     fn set_cursor_visible(&self, visible: bool);
     fn set_cursor_grab(&self, grab: bool);
     fn set_cursor_icon(&self, icon: CursorIcon);

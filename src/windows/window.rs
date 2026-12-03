@@ -425,6 +425,13 @@ impl PlatformWindow for Window {
         unsafe { WaitMessage() };
     }
 
+    fn wait_for_event_timeout(&self, timeout_ms: u32) {
+        const QS_ALLINPUT: u32 = 0x04FF;
+        unsafe {
+            MsgWaitForMultipleObjects(0, std::ptr::null(), 0, timeout_ms, QS_ALLINPUT);
+        }
+    }
+
     fn framebuffer(&mut self) -> &mut [u32] {
         let (width, height) = self.scaled_size();
 

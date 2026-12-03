@@ -139,6 +139,13 @@ unsafe extern "system" {
     pub fn SetCursor(hCursor: *mut c_void) -> *mut c_void;
     pub fn GetMonitorInfoA(hMonitor: *mut c_void, lpmi: *mut MONITORINFO) -> BOOL;
     pub fn WaitMessage() -> BOOL;
+    pub fn MsgWaitForMultipleObjects(
+        nCount: u32,
+        pHandles: *const *mut c_void,
+        fWaitAll: BOOL,
+        dwMilliseconds: u32,
+        dwWakeMask: u32,
+    ) -> u32;
     pub fn TrackMouseEvent(lpEventTrack: *mut TRACKMOUSEEVENT) -> BOOL;
     pub fn CreateWindowExA(
         dwexstyle: u32,

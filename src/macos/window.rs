@@ -780,6 +780,35 @@ impl PlatformWindow for Window {
         }
     }
 
+    fn wait_for_event_timeout(&self, timeout_ms: u32) {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let ns_app = self.ns_app;
+
+            let date_func: unsafe extern "C" fn(id, SEL, f64) -> id =
+                std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
+            let until_date = date_func(
+                class!("NSDate"),
+                sel!("dateWithTimeIntervalSinceNow:"),
+                (timeout_ms as f64) / 1000.0,
+            );
+
+            let next_event_func: unsafe extern "C" fn(id, SEL, u64, id, id, BOOL) -> id =
+                std::mem::transmute(objc_msgSend as *const std::ffi::c_void);
+
+            next_event_func(
+                ns_app,
+                sel!("nextEventMatchingMask:untilDate:inMode:dequeue:"),
+                NSEventMaskAny,
+                until_date,
+                kCFRunLoopDefaultMode as id,
+                NO,
+            );
+
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+
     fn custom_titlebar(&mut self, height: i32, exclusions: &[Rect]) {
         self.caption_exclusions.clear();
         self.caption_exclusions.extend_from_slice(exclusions);
