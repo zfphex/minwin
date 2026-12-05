@@ -6,20 +6,41 @@ unsafe extern "system" {
     pub fn SetPixelFormat(hdc: *mut c_void, format: i32, ppfd: *const PIXELFORMATDESCRIPTOR)
     -> i32;
     pub fn SwapBuffers(hdc: *mut c_void) -> i32;
-    pub fn StretchDIBits(
+    pub fn CreateCompatibleDC(hdc: *mut c_void) -> *mut c_void;
+    pub fn DeleteDC(hdc: *mut c_void) -> i32;
+    pub fn CreateDIBSection(
         hdc: *mut c_void,
-        XDest: i32,
-        YDest: i32,
-        nDestWidth: i32,
-        nDestHeight: i32,
-        XSrc: i32,
-        YSrc: i32,
-        nSrcWidth: i32,
-        nSrcHeight: i32,
-        lpBits: *const c_void,
-        lpBitsInfo: *const BITMAPINFO,
-        iUsage: UINT,
-        dwRop: DWORD,
+        pbmi: *const BITMAPINFO,
+        usage: UINT,
+        ppvBits: *mut *mut c_void,
+        hSection: *mut c_void,
+        offset: DWORD,
+    ) -> *mut c_void;
+    pub fn SelectObject(hdc: *mut c_void, h: *mut c_void) -> *mut c_void;
+    pub fn DeleteObject(ho: *mut c_void) -> i32;
+    pub fn BitBlt(
+        hdc: *mut c_void,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        hdcSrc: *mut c_void,
+        x1: i32,
+        y1: i32,
+        rop: DWORD,
+    ) -> i32;
+    pub fn StretchBlt(
+        hdcDest: *mut c_void,
+        xDest: i32,
+        yDest: i32,
+        wDest: i32,
+        hDest: i32,
+        hdcSrc: *mut c_void,
+        xSrc: i32,
+        ySrc: i32,
+        wSrc: i32,
+        hSrc: i32,
+        rop: DWORD,
     ) -> i32;
 }
 

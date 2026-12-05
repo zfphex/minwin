@@ -9,7 +9,11 @@ pub fn create_window(
     use_gpu: bool,
     options: impl Into<WindowOptions>,
 ) -> std::pin::Pin<Box<Window>> {
-    let WindowOptions { style, activate, visible } = options.into();
+    let WindowOptions {
+        style,
+        activate,
+        visible,
+    } = options.into();
     unsafe {
         if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
             panic!("Only Windows 10 (1607) or later is supported.")
@@ -50,7 +54,9 @@ pub fn create_window(
         RegisterClassA(&wnd_class);
 
         let (mut win_style, win_exstyle) = get_style_flags(style);
-        if !activate || !visible { win_style &= !WS_VISIBLE; }
+        if !activate || !visible {
+            win_style &= !WS_VISIBLE;
+        }
         let (x, y) = position.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT));
 
         let hwnd = CreateWindowExA(
@@ -87,7 +93,12 @@ pub fn create_window(
                 area.y,
                 (area.width as f32 * scale) as i32,
                 (area.height as f32 * scale) as i32,
-                SWP_FRAMECHANGED | if activate && visible { 0 } else { SWP_NOACTIVATE },
+                SWP_FRAMECHANGED
+                    | if activate && visible {
+                        0
+                    } else {
+                        SWP_NOACTIVATE
+                    },
             );
             //Update the area since SetWindowPos will change it.
             area = get_client_rect(hwnd);
@@ -98,18 +109,17 @@ pub fn create_window(
         let dc = GetDC(hwnd);
 
         // Construct window, initialize WGL, then pin.
-        let window = Window {
+        let mut window = Window {
             //Re-grab the area after calling SetWindowPos.
             area,
             hwnd,
             dc,
             display_scale: scale,
-            buffer: if use_gpu {
-                Vec::new()
-            } else {
-                vec![0u32; (area.width.max(0) as usize) * (area.height.max(0) as usize)]
-            },
-            bitmap: BITMAPINFO::new(area.width, area.height),
+            mem_dc: null_mut(),
+            dib_bitmap: null_mut(),
+            dib_old_bitmap: null_mut(),
+            dib_bits: null_mut(),
+            dib_len: 0,
             open: true,
             input: InputState::new(),
             hglrc: null_mut(),
@@ -122,13 +132,18 @@ pub fn create_window(
             caption_height: 0,
             caption_exclusions: Vec::new(),
         };
+        if !use_gpu && area.width > 0 && area.height > 0 {
+            window.resize_dib(area.width as usize, area.height as usize);
+        }
 
         //Safety: This *should* be pinned.
         let window = Box::pin(window);
         let addr = &*window as *const Window;
         let result = SetWindowLongPtrW(window.hwnd, GWLP_USERDATA, addr as isize);
         assert!(result <= 0);
-        if visible && !activate { ShowWindow(window.hwnd, SW_SHOWNOACTIVATE); }
+        if visible && !activate {
+            ShowWindow(window.hwnd, SW_SHOWNOACTIVATE);
+        }
 
         window
     }
@@ -140,9 +155,11 @@ pub struct Window {
     pub hglrc: HGLRC,
     pub display_scale: f32,
     pub dc: *mut c_void,
-    //Might need to be resized before use.
-    buffer: Vec<u32>,
-    bitmap: BITMAPINFO,
+    mem_dc: *mut c_void,
+    dib_bitmap: *mut c_void,
+    dib_old_bitmap: *mut c_void,
+    dib_bits: *mut u32,
+    dib_len: usize,
     area: Rect,
     open: bool,
     input: InputState,
@@ -157,6 +174,40 @@ pub struct Window {
 }
 
 impl Window {
+    fn resize_dib(&mut self, width: usize, height: usize) {
+        unsafe {
+            if !self.dib_bitmap.is_null() {
+                if !self.mem_dc.is_null() && !self.dib_old_bitmap.is_null() {
+                    SelectObject(self.mem_dc, self.dib_old_bitmap);
+                }
+                DeleteObject(self.dib_bitmap);
+                self.dib_bitmap = null_mut();
+                self.dib_old_bitmap = null_mut();
+                self.dib_bits = null_mut();
+                self.dib_len = 0;
+            }
+            if width == 0 || height == 0 {
+                self.area = Rect::new(0, 0, 0, 0);
+                return;
+            }
+            if self.mem_dc.is_null() {
+                self.mem_dc = CreateCompatibleDC(self.dc);
+            }
+            let bmi = BITMAPINFO::new(width as i32, height as i32);
+            let mut bits: *mut c_void = null_mut();
+            let hbm = CreateDIBSection(self.mem_dc, &bmi, 0, &mut bits, null_mut(), 0);
+            if !hbm.is_null() && !bits.is_null() {
+                self.dib_old_bitmap = SelectObject(self.mem_dc, hbm);
+                self.dib_bitmap = hbm;
+                self.dib_bits = bits as *mut u32;
+                self.dib_len = width * height;
+                self.area = Rect::new(0, 0, width as i32, height as i32);
+            } else {
+                self.area = Rect::new(0, 0, 0, 0);
+            }
+        }
+    }
+
     /// Safety: Mutiple calls to this is unsafe.
     pub unsafe fn init_wgl_debug(&mut self) {
         pub const WGL_CONTEXT_MAJOR_VERSION_ARB: i32 = 0x2091;
@@ -435,13 +486,17 @@ impl PlatformWindow for Window {
     fn framebuffer(&mut self) -> &mut [u32] {
         let (width, height) = self.scaled_size();
 
-        if self.buffer.len() != width * height {
-            self.buffer.resize(width * height, 0);
-            self.bitmap = BITMAPINFO::new(width as i32, height as i32);
-            self.area = Rect::new(0, 0, width as i32, height as i32);
+        if self.dib_len != width * height
+            || self.area.width != width as i32
+            || self.area.height != height as i32
+        {
+            self.resize_dib(width, height);
         }
 
-        &mut self.buffer
+        if self.dib_bits.is_null() || self.dib_len == 0 {
+            return &mut [];
+        }
+        unsafe { std::slice::from_raw_parts_mut(self.dib_bits, self.dib_len) }
     }
 
     fn size(&self) -> (usize, usize) {
@@ -465,27 +520,40 @@ impl PlatformWindow for Window {
             || client_area.height == 0
             || self.area.width == 0
             || self.area.height == 0
-            || self.buffer.is_empty()
+            || self.mem_dc.is_null()
+            || self.dib_bitmap.is_null()
         {
             return;
         }
 
         unsafe {
-            StretchDIBits(
-                self.dc,
-                0,
-                0,
-                client_area.width as i32,
-                client_area.height as i32,
-                0,
-                0,
-                self.area.width as i32,
-                self.area.height as i32,
-                self.buffer.as_ptr() as *const c_void,
-                &self.bitmap,
-                0,
-                SRCCOPY,
-            );
+            if client_area.width == self.area.width && client_area.height == self.area.height {
+                BitBlt(
+                    self.dc,
+                    0,
+                    0,
+                    self.area.width,
+                    self.area.height,
+                    self.mem_dc,
+                    0,
+                    0,
+                    SRCCOPY,
+                );
+            } else {
+                StretchBlt(
+                    self.dc,
+                    0,
+                    0,
+                    client_area.width,
+                    client_area.height,
+                    self.mem_dc,
+                    0,
+                    0,
+                    self.area.width,
+                    self.area.height,
+                    SRCCOPY,
+                );
+            }
         }
     }
 
@@ -500,7 +568,8 @@ impl PlatformWindow for Window {
             || client_area.height == 0
             || self.area.width == 0
             || self.area.height == 0
-            || self.buffer.is_empty()
+            || self.mem_dc.is_null()
+            || self.dib_bitmap.is_null()
         {
             return;
         }
@@ -516,25 +585,15 @@ impl PlatformWindow for Window {
                 if rect.is_empty() {
                     continue;
                 }
-                // Describe just the rect's rows as their own top-down bitmap, keeping the
-                // full framebuffer width as the stride. Consuming every scanline of that
-                // sub-bitmap sidesteps the question of which end GDI measures ySrc from,
-                // which is ambiguous for top-down DIBs and differs from the full present.
-                let strip = BITMAPINFO::new(self.area.width, rect.height);
-                let offset = rect.y as usize * self.area.width as usize;
-                StretchDIBits(
+                BitBlt(
                     self.dc,
                     rect.x,
                     rect.y,
                     rect.width,
                     rect.height,
+                    self.mem_dc,
                     rect.x,
-                    0,
-                    rect.width,
-                    rect.height,
-                    self.buffer.as_ptr().add(offset) as *const c_void,
-                    &strip,
-                    0,
+                    rect.y,
                     SRCCOPY,
                 );
             }
@@ -1115,5 +1174,26 @@ pub unsafe extern "system" fn wnd_proc(
         }
 
         DefWindowProcA(hwnd, msg, wparam, lparam)
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.dib_bitmap.is_null() {
+                if !self.mem_dc.is_null() && !self.dib_old_bitmap.is_null() {
+                    SelectObject(self.mem_dc, self.dib_old_bitmap);
+                }
+                DeleteObject(self.dib_bitmap);
+                self.dib_bitmap = null_mut();
+                self.dib_old_bitmap = null_mut();
+                self.dib_bits = null_mut();
+                self.dib_len = 0;
+            }
+            if !self.mem_dc.is_null() {
+                DeleteDC(self.mem_dc);
+                self.mem_dc = null_mut();
+            }
+        }
     }
 }
