@@ -105,7 +105,6 @@ pub fn create_window(
         }
 
         assert_ne!(hwnd, 0);
-        register_raw_mouse_input(hwnd);
         let dc = GetDC(hwnd);
 
         // Construct window, initialize WGL, then pin.
@@ -129,6 +128,7 @@ pub fn create_window(
             native_repaint_requested: false,
             use_gpu,
             cursor: std::cell::Cell::new(CursorIcon::Arrow),
+            raw_mouse_registered: std::cell::Cell::new(false),
             caption_height: 0,
             caption_exclusions: Vec::new(),
         };
@@ -169,6 +169,7 @@ pub struct Window {
     native_repaint_requested: bool,
     use_gpu: bool,
     cursor: std::cell::Cell<CursorIcon>,
+    raw_mouse_registered: std::cell::Cell<bool>,
     caption_height: i32,
     caption_exclusions: Vec<Rect>,
 }
@@ -461,6 +462,10 @@ impl PlatformWindow for Window {
     }
 
     fn raw_mouse_delta(&self) -> (f64, f64) {
+        if !self.raw_mouse_registered.get() {
+            self.raw_mouse_registered.set(true);
+            register_raw_mouse_input(self.hwnd);
+        }
         self.input.raw_mouse_delta()
     }
 
