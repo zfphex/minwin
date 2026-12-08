@@ -26,7 +26,7 @@ pub fn create_window(
         let title = std::ffi::CString::new(title).unwrap();
 
         let wnd_class = WNDCLASSA {
-            style: CS_DBLCLKS,
+            style: CS_DBLCLKS | CS_OWNDC,
             wnd_proc: Some(wnd_proc),
             cls_extra: 0,
             wnd_extra: 0,
@@ -126,6 +126,7 @@ pub fn create_window(
             render_callback: std::ptr::null_mut(),
             render_executor: None,
             native_repaint_requested: false,
+            presented: std::cell::Cell::new(false),
             use_gpu,
             cursor: std::cell::Cell::new(CursorIcon::Arrow),
             raw_mouse_registered: std::cell::Cell::new(false),
@@ -167,6 +168,7 @@ pub struct Window {
     render_callback: *mut std::ffi::c_void,
     render_executor: Option<unsafe fn(*mut std::ffi::c_void, &mut Window)>,
     native_repaint_requested: bool,
+    presented: std::cell::Cell<bool>,
     use_gpu: bool,
     cursor: std::cell::Cell<CursorIcon>,
     raw_mouse_registered: std::cell::Cell<bool>,
@@ -560,6 +562,7 @@ impl PlatformWindow for Window {
                 );
             }
         }
+        self.presented.set(true);
     }
 
     fn present_damage(&self, damage: &[Rect]) {
@@ -603,6 +606,7 @@ impl PlatformWindow for Window {
                 );
             }
         }
+        self.presented.set(true);
     }
 
     fn scale_factor(&self) -> f64 {
@@ -1021,9 +1025,14 @@ pub unsafe extern "system" fn wnd_proc(
                 InvalidateRect(hwnd, null(), 0);
                 return DefWindowProcA(hwnd, msg, wparam, lparam);
             }
+            WM_ERASEBKGND => return 1,
             WM_PAINT => {
                 window.native_repaint_requested = true;
+                window.presented.set(false);
                 invoke_render_callback(window);
+                if !window.use_gpu && !window.presented.get() {
+                    window.present();
+                }
                 ValidateRect(hwnd, null());
                 return 0;
             }

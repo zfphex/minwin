@@ -8,6 +8,7 @@ pub const WM_KILLFOCUS: u32 = 0x0008;
 pub const WM_PAINT: u32 = 0x000F;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_QUIT: u32 = 0x0012;
+pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_NCCALCSIZE: u32 = 0x0083;
 pub const WM_NCHITTEST: u32 = 0x0084;
@@ -43,6 +44,7 @@ pub const WM_XBUTTONUP: u32 = 0x020C;
 pub const WM_XBUTTONDBLCLK: u32 = 0x020D;
 
 pub const CS_DBLCLKS: u32 = 0x0008;
+pub const CS_OWNDC: u32 = 0x0020;
 pub const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const TME_LEAVE: u32 = 0x00000002;
 pub const WM_SIZING: u32 = 0x0214;
